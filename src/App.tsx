@@ -1,4 +1,4 @@
-import { type CSSProperties, FormEvent, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   buildDownloadFilename,
   downloadBlob,
@@ -6,7 +6,6 @@ import {
 } from "./utils/download";
 import { generateQrAssets, PATTERN_OPTIONS, type QrPattern } from "./utils/qr";
 import {
-  formatDisplayUrl,
   getDomainLabel,
   normalizeUrl,
   normalizeUrlForValidation,
@@ -14,24 +13,70 @@ import {
 
 type DownloadFormat = "png" | "svg" | null;
 
-const COLOR_PRESETS = [
-  "#111111",
-  "#0D5752",
-  "#1D4ED8",
-  "#7C2D12",
-  "#7C3AED",
-] as const;
+type ColorPreset = {
+  id: string;
+  css: string;
+  value: string;
+};
+
+const COLOR_PRESETS: ColorPreset[] = [
+  { id: "charcoal", css: "#27272a", value: "#27272a" },
+  { id: "slate", css: "#475569", value: "#475569" },
+  { id: "navy", css: "#1e293b", value: "#1e293b" },
+  { id: "forest", css: "#14532d", value: "#14532d" },
+  { id: "taupe", css: "#57534e", value: "#57534e" },
+  { id: "rust", css: "#7c2d12", value: "#7c2d12" },
+  { id: "plum", css: "#4a044e", value: "#4a044e" },
+];
+
+function MiniQrIcon({ pattern }: { pattern: string }) {
+  const isRounded = pattern === "rounded";
+  const rx = isRounded ? 2 : 0;
+  
+  const drawFinder = (x: number, y: number) => (
+    <g transform={`translate(${x}, ${y})`}>
+      <rect x="0" y="0" width="14" height="14" rx={rx} stroke="currentColor" strokeWidth="2" fill="none" />
+      <rect x="4" y="4" width="6" height="6" rx={rx} fill="currentColor" />
+    </g>
+  );
+
+  const drawModule = (x: number, y: number) => {
+    if (pattern === "dots") {
+      return <circle cx={x + 2} cy={y + 2} r="2" fill="currentColor" />;
+    }
+    return <rect x={x} y={y} width="4" height="4" rx={rx} fill="currentColor" />;
+  };
+
+  return (
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="none" className="pattern-icon">
+      {drawFinder(2, 2)}
+      {drawFinder(24, 2)}
+      {drawFinder(2, 24)}
+      {drawModule(18, 2)}
+      {drawModule(18, 8)}
+      {drawModule(24, 18)}
+      {drawModule(30, 18)}
+      {drawModule(18, 24)}
+      {drawModule(24, 24)}
+      {drawModule(30, 30)}
+      {drawModule(34, 24)}
+      {drawModule(18, 34)}
+      {drawModule(24, 34)}
+      {drawModule(12, 18)}
+      {drawModule(8, 18)}
+      {drawModule(2, 18)}
+    </svg>
+  );
+}
 
 export default function App() {
-  const inputId = useId();
-  const errorId = useId();
-  const colorId = useId();
   const latestRequestRef = useRef(0);
   const [urlInput, setUrlInput] = useState("");
   const [normalizedUrl, setNormalizedUrl] = useState("");
   const [qrPngDataUrl, setQrPngDataUrl] = useState("");
   const [qrSvgMarkup, setQrSvgMarkup] = useState("");
-  const [qrColor, setQrColor] = useState<string>("#111111");
+  const [qrColor, setQrColor] = useState<ColorPreset>(COLOR_PRESETS[0]);
+  const [customColorHex, setCustomColorHex] = useState("#6366f1");
   const [qrPattern, setQrPattern] = useState<QrPattern>("square");
   const [errorMessage, setErrorMessage] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -39,7 +84,6 @@ export default function App() {
     useState<DownloadFormat>(null);
 
   const hasGenerated = Boolean(qrPngDataUrl && qrSvgMarkup && normalizedUrl);
-  const formattedUrl = normalizedUrl ? formatDisplayUrl(normalizedUrl) : "";
   const domainLabel = normalizedUrl ? getDomainLabel(normalizedUrl) : "qr-code";
 
   useEffect(() => {
@@ -58,7 +102,7 @@ export default function App() {
   async function refreshQrAssets(url: string, requestId: number) {
     try {
       const { pngDataUrl, svgMarkup } = await generateQrAssets(url, {
-        color: qrColor,
+        color: qrColor.value,
         pattern: qrPattern,
       });
 
@@ -79,8 +123,7 @@ export default function App() {
     }
   }
 
-  async function handleGenerate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleGenerate() {
     const requestId = latestRequestRef.current + 1;
     latestRequestRef.current = requestId;
     setErrorMessage("");
@@ -117,17 +160,6 @@ export default function App() {
     }
   }
 
-  function handleReset() {
-    latestRequestRef.current += 1;
-    setUrlInput("");
-    setNormalizedUrl("");
-    setQrPngDataUrl("");
-    setQrSvgMarkup("");
-    setErrorMessage("");
-    setIsGenerating(false);
-    setDownloadFormatInProgress(null);
-  }
-
   async function handleDownload(format: Exclude<DownloadFormat, null>) {
     if (!hasGenerated) {
       return;
@@ -154,218 +186,168 @@ export default function App() {
     }
   }
 
-  const describedBy = errorMessage ? errorId : undefined;
+  async function handleShare() {
+    if (!hasGenerated || !navigator.share) {
+      return;
+    }
+    try {
+      const blob = await (await fetch(qrPngDataUrl)).blob();
+      const file = new File([blob], `${domainLabel}.png`, { type: 'image/png' });
+      await navigator.share({
+        title: 'QR Code',
+        files: [file]
+      });
+    } catch (err) {
+      console.log('Error sharing', err);
+    }
+  }
 
   return (
-    <main className="shell">
-      <section className="hero-card" aria-labelledby="app-title">
-        <header className="topbar" aria-label="QuickQR overview">
-          <div className="brand-lockup">
-            <span className="brand-mark" aria-hidden="true">
-              Q
-            </span>
-            <div>
-              <p className="brand-name">QuickQR</p>
-            </div>
-          </div>
+    <main className="app-container">
+      <div className="left-panel">
+        <div className="left-content">
+          <header className="header">
+          <h1 className="logo">
+            <strong>Get</strong><span>QR</span>
+          </h1>
+          <p className="credits">
+            Designed & Built by<br />
+            <a href="https://leonardvictor.framer.website/" target="_blank" rel="noopener noreferrer" aria-label="Visit Leonard Victor's portfolio">
+              <strong>Leonard Victor</strong>
+            </a>
+          </p>
         </header>
 
-        <div className="hero-copy">
-          <span className="eyebrow">QR Code Generator</span>
-          <h1 id="app-title">Generate a clean QR code.</h1>
-        </div>
-
-        <div className="generator-grid">
-          <section className="panel panel-form">
-            <div className="panel-intro">
-              <h2>Paste your link</h2>
+        <div className="form-container">
+          <div className="form-section">
+            <label>Enter your link</label>
+            <div className="input-wrapper">
+              <input
+                type="text"
+                className={`link-input ${errorMessage ? "error" : ""}`}
+                placeholder="http.example.com"
+                value={urlInput}
+                onChange={(e) => {
+                  setUrlInput(e.target.value);
+                  if (errorMessage && normalizeUrl(e.target.value)) {
+                    setErrorMessage("");
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    void handleGenerate();
+                  }
+                }}
+              />
+              {errorMessage && <div className="error-message">{errorMessage}</div>}
             </div>
+          </div>
 
-            <form className="form-stack" onSubmit={handleGenerate} noValidate>
-              <div className="label-row">
-                <label htmlFor={inputId}>Enter your link</label>
-              </div>
-
-              <div className="input-wrap">
-                <input
-                  id={inputId}
-                  name="url"
-                  type="text"
-                  inputMode="url"
-                  autoComplete="url"
-                  placeholder="https://example.com"
-                  value={urlInput}
-                  disabled={isGenerating}
-                  aria-invalid={Boolean(errorMessage)}
-                  aria-describedby={describedBy}
-                  onChange={(event) => {
-                    setUrlInput(event.target.value);
-
-                    if (errorMessage) {
-                      const maybeValid = normalizeUrl(event.target.value);
-                      if (maybeValid) {
-                        setErrorMessage("");
-                      }
-                    }
+          <div className="form-section">
+            <label>Select a color</label>
+            <div className="color-grid">
+              {COLOR_PRESETS.map((color) => (
+                <button
+                  key={color.id}
+                  className={`color-swatch ${qrColor.id === color.id ? "active" : ""}`}
+                  style={{ background: color.css }}
+                  onClick={() => {
+                    setQrColor(color);
                   }}
+                  aria-label={`Select color ${color.id}`}
                 />
-              </div>
+              ))}
 
-              <div className="control-block">
-                <div className="label-row">
-                  <label>Color</label>
-                </div>
-                <div className="color-controls">
-                  <div className="color-swatches" role="list" aria-label="QR color presets">
-                    {COLOR_PRESETS.map((color) => (
-                      <button
-                        key={color}
-                        className={`color-swatch${
-                          qrColor.toLowerCase() === color.toLowerCase()
-                            ? " is-active"
-                            : ""
-                        }`}
-                        type="button"
-                        style={{ "--swatch-color": color } as CSSProperties}
-                        aria-label={`Select ${color} QR color`}
-                        aria-pressed={qrColor.toLowerCase() === color.toLowerCase()}
-                        onClick={() => setQrColor(color)}
-                      />
-                    ))}
-                  </div>
-                  <div className="custom-color-wrap">
-                    <label htmlFor={colorId} className="sr-only">
-                      Choose custom QR color
-                    </label>
-                    <input
-                      id={colorId}
-                      className="color-picker"
-                      type="color"
-                      value={qrColor}
-                      onChange={(event) => setQrColor(event.target.value)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="control-block">
-                <div className="label-row">
-                  <label>Pattern</label>
-                </div>
-                <div className="pattern-grid" role="list" aria-label="QR pattern options">
-                  {PATTERN_OPTIONS.map((pattern) => (
-                    <button
-                      key={pattern}
-                      type="button"
-                      className={`pattern-option${
-                        qrPattern === pattern ? " is-active" : ""
-                      }`}
-                      aria-pressed={qrPattern === pattern}
-                      onClick={() => setQrPattern(pattern)}
-                    >
-                      {pattern[0].toUpperCase() + pattern.slice(1)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {errorMessage ? (
-                <p id={errorId} className="message message-error" role="alert">
-                  {errorMessage}
-                </p>
-              ) : (
-                <p className="message message-neutral" aria-live="polite">
-                  {isGenerating ? "Generating your QR code..." : ""}
-                </p>
-              )}
-
-              <div className="action-row">
-                <button
-                  className="button button-primary"
-                  type="submit"
-                  disabled={isGenerating}
+              <div className="custom-color-container">
+                <label
+                  className={`color-swatch ${qrColor.id === "custom" ? "active" : ""}`}
+                  style={{ 
+                    background: qrColor.id === "custom" ? qrColor.value : "linear-gradient(135deg, #a855f7, #3b82f6)",
+                    display: "block",
+                    cursor: "pointer"
+                  }}
+                  aria-label="Custom color picker"
                 >
-                  {isGenerating ? "Generating..." : "Generate QR Code"}
-                </button>
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  onClick={handleReset}
-                >
-                  Clear
-                </button>
-              </div>
-            </form>
-          </section>
-
-          <section className="panel panel-preview" aria-live="polite">
-            {isGenerating ? (
-              <div className="preview-state preview-loading">
-                <div className="preview-skeleton" aria-hidden="true" />
-                <p className="state-title">Generating your QR code...</p>
-                <p className="state-body">
-                  We&apos;re preparing a high-contrast QR with download-ready
-                  PNG and SVG assets.
-                </p>
-              </div>
-            ) : hasGenerated ? (
-              <div className="preview-state preview-success">
-                <div className="status-pill">QR code ready</div>
-                <div className="qr-frame">
-                  <img
-                    className="qr-image"
-                    src={qrPngDataUrl}
-                    alt={`QR code linking to ${formattedUrl}`}
+                  <input
+                    type="color"
+                    value={customColorHex}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomColorHex(val);
+                      setQrColor({ id: "custom", css: val, value: val });
+                    }}
+                    style={{
+                      opacity: 0,
+                      width: "100%",
+                      height: "100%",
+                      cursor: "pointer",
+                      padding: 0,
+                      margin: 0,
+                      border: "none"
+                    }}
                   />
-                </div>
-
-                <div className="destination-card">
-                  <span className="destination-label">Linked to</span>
-                  <p className="destination-url">{formattedUrl}</p>
-                </div>
-
-                <div className="download-grid">
-                  <button
-                    className="button button-primary"
-                    type="button"
-                    onClick={() => void handleDownload("png")}
-                    disabled={downloadFormatInProgress !== null}
-                  >
-                    {downloadFormatInProgress === "png"
-                      ? "Downloading PNG..."
-                      : "Download PNG"}
-                  </button>
-                  <button
-                    className="button button-secondary"
-                    type="button"
-                    onClick={() => void handleDownload("svg")}
-                    disabled={downloadFormatInProgress !== null}
-                  >
-                    {downloadFormatInProgress === "svg"
-                      ? "Downloading SVG..."
-                      : "Download SVG"}
-                  </button>
-                </div>
+                </label>
               </div>
-            ) : (
-              <div className="preview-state preview-empty">
-                <div className="preview-watermark" aria-hidden="true">
-                  <span>QR</span>
-                </div>
-                <div className="placeholder-grid" aria-hidden="true">
-                  {Array.from({ length: 16 }).map((_, index) => (
-                    <span key={index} />
-                  ))}
-                </div>
-                <p className="state-title">Your QR code will appear here</p>
-                <p className="state-body">
-                  Paste a valid link and generate a scannable code.
-                </p>
-              </div>
-            )}
-          </section>
+            </div>
+          </div>
+
+          <div className="form-section">
+            <label>Pattern</label>
+            <div className="pattern-grid">
+              {PATTERN_OPTIONS.map((pattern) => (
+                <button
+                  key={pattern}
+                  className={`pattern-option ${qrPattern === pattern ? "active" : ""}`}
+                  onClick={() => setQrPattern(pattern)}
+                >
+                  <MiniQrIcon pattern={pattern} />
+                  <span>{pattern.charAt(0).toUpperCase() + pattern.slice(1)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-      </section>
+
+        <button 
+          className="generate-btn" 
+          onClick={() => void handleGenerate()}
+          disabled={isGenerating}
+        >
+          {isGenerating ? "Generating..." : "Generate QR"}
+        </button>
+        </div>
+      </div>
+
+      <div className="right-panel">
+        <div className="preview-card">
+          <div className="qr-container">
+            {isGenerating ? (
+              <div className="qr-placeholder generating">Generating...</div>
+            ) : hasGenerated ? (
+              <img src={qrPngDataUrl} alt="Generated QR Code" />
+            ) : (
+              <div className="qr-placeholder">Enter a link to generate<br/>your QR code</div>
+            )}
+          </div>
+          
+          <div className="actions-pill">
+            <button 
+              className="action-btn"
+              onClick={() => void handleShare()}
+              disabled={!hasGenerated}
+            >
+              Share
+            </button>
+            <button 
+              className="action-btn primary"
+              onClick={() => void handleDownload("png")}
+              disabled={!hasGenerated || downloadFormatInProgress !== null}
+            >
+              {downloadFormatInProgress ? "..." : "Download"}
+            </button>
+          </div>
+        </div>
+      </div>
     </main>
   );
 }
