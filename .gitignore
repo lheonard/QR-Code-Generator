@@ -4,3 +4,8 @@
 node_modules/.DS_Store
 src/.DS_Store
 skills-lock.json
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
